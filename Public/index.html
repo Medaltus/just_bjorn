@@ -154,6 +154,62 @@ window.eventThisAndLastYear = function (rows, matches) {
   const previous = curYear ? (dated.find(p => Number(p._year) === curYear - 1) || null) : null;
   return { current, previous };
 };
+// ── Event Top Sellers: "New" vs "No Sales Last Year" ────────────────────
+// Added 2026-12-01 per Jaclyn. When a product sold this year but had 0 units
+// in last year's event, a % change is meaningless (+29900%). Instead:
+//   • "New"                — the product wasn't live yet when last year's
+//                            event ended (styled like an increase);
+//   • "No Sales Last Year" — it was live, it just didn't sell (neutral).
+// "Live" = first day with any sessions or units for that ASIN in the NewDerm
+// Daily Business Report (just-bjorn tab; goes back to Nov 2024). There is no
+// launch-date column on the master list, and the monthly Business Report
+// only starts June 2026, so the daily report is the reliable source.
+window.ASIN_FIRST_LIVE_SOURCE = { fileId: '1QLjUvYg-JR6jQmdFlykypkNarqsZvTCOgA3bFagDlVg', gid: '51551672' };
+window.getAsinFirstLive = function () {
+  if (window._asinFirstLivePromise) return window._asinFirstLivePromise;
+  window._asinFirstLivePromise = (async () => {
+    const src = window.ASIN_FIRST_LIVE_SOURCE;
+    const csv = await fetch(`https://docs.google.com/spreadsheets/d/${src.fileId}/export?format=csv&gid=${src.gid}&_cb=${Date.now()}`)
+      .then(r => r.ok ? r.text() : '').catch(() => '');
+    const out = { byAsin: {}, reportStart: null };
+    if (!csv || csv.trim().startsWith('<')) return out;
+    const parseLine = line => { const o = []; let c = '', q = false;
+      for (let k = 0; k < line.length; k++) { const ch = line[k];
+        if (q) { if (ch === '"') { if (line[k + 1] === '"') { c += '"'; k++; } else q = false; } else c += ch; }
+        else if (ch === '"') q = true; else if (ch === ',') { o.push(c); c = ''; } else c += ch; }
+      o.push(c); return o; };
+    const lines = csv.replace(/\r/g, '').split('\n').filter(l => l.trim());
+    const h = parseLine(lines[0]).map(x => x.trim().toLowerCase());
+    const iD = h.indexOf('date'), iA = h.indexOf('asin'), iS = h.indexOf('sessions'), iU = h.indexOf('units_ordered');
+    lines.slice(1).forEach(line => {
+      const c = parseLine(line);
+      const d = String(c[iD] || '').trim().slice(0, 10), asin = String(c[iA] || '').trim().toUpperCase();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || !asin) return;
+      if (!out.reportStart || d < out.reportStart) out.reportStart = d;
+      const active = (parseFloat(c[iS]) || 0) > 0 || (parseFloat(c[iU]) || 0) > 0;
+      if (active && (!out.byAsin[asin] || d < out.byAsin[asin])) out.byAsin[asin] = d;
+    });
+    return out;
+  })();
+  return window._asinFirstLivePromise;
+};
+// 'new' | 'nosales' for a product with 0 units last event and >0 this event.
+// prevEnd = last year's event end_date (YYYY-MM-DD).
+window.zeroPrevKind = function (asin, prevEnd, firstLive) {
+  const fl = firstLive && firstLive.byAsin ? firstLive.byAsin[String(asin || '').toUpperCase()] : null;
+  if (!prevEnd || !firstLive || !firstLive.reportStart || prevEnd < firstLive.reportStart) return 'nosales'; // can't tell — state the fact
+  return (!fl || fl > prevEnd) ? 'new' : 'nosales';
+};
+// Pill text + colors for one Top Sellers row.
+window.topSellerPill = function (e, pctFn) {
+  if (e.prev === 0 && e.curr > 0 && e.zeroKind) {
+    return e.zeroKind === 'new'
+      ? { label: 'New', bg: 'rgba(36,233,163,.15)', fg: '#1a9b6f' }
+      : { label: 'No Sales Last Year', bg: 'rgba(107,123,162,.14)', fg: '#6B7BA2' };
+  }
+  const p = pctFn(e.curr, e.prev), good = p >= 0;
+  return { label: `${p > 0 ? '+' : ''}${p}%`, bg: good ? 'rgba(36,233,163,.15)' : 'rgba(219,55,45,.12)', fg: good ? '#1a9b6f' : '#c0392b' };
+};
 </script>
 <!-- This key is the shared Medaltus Clerk account's real publishable key, used
      identically across every brand dashboard — NOT a placeholder needing a
@@ -11813,7 +11869,7 @@ async function initSnsExternal() {
     return lines;
   }
 
-  function buildTopSellersChart(currRows, prevRows, nameMap) {
+  function buildTopSellersChart(currRows, prevRows, nameMap, zeroCtx) {
     const byAsin = {}; // asin -> { curr, prev }
     currRows.forEach(r => {
       const asin = (r.asin || '').trim().toUpperCase();
@@ -11832,6 +11888,9 @@ async function initSnsExternal() {
       .map(([asin, v]) => ({ asin, name: nameMap[asin] || asin, ...v }))
       .sort((a, b) => b.curr - a.curr)
       .slice(0, TOP_SELLERS_COUNT); // top N by current-year units, matching the screenshot's 7-row layout
+    // "New" / "No Sales Last Year" instead of a % from zero (2026-12-01).
+    entries.forEach(e => { if (e.prev === 0 && e.curr > 0 && zeroCtx) e.zeroKind = window.zeroPrevKind(e.asin, zeroCtx.prevEnd, zeroCtx.firstLive); });
+    const pillPadRight = entries.some(e => e.zeroKind === 'nosales') ? 132 : 64;
 
     const emptyEl = document.getElementById('pd-top-sellers-empty');
     if (!entries.length) {
@@ -11908,9 +11967,8 @@ async function initSnsExternal() {
         ctx.font = `700 ${10 * s}px 'Montserrat', sans-serif`;
         ctx.textAlign = 'left';
         entries.forEach((e, i) => {
-          const p = pct(e.curr, e.prev);
-          const label = `${p > 0 ? '+' : ''}${p}%`;
-          const isGood = p >= 0;
+          const pill = window.topSellerPill(e, pct);
+          const label = pill.label;
           const meta2025 = chart.getDatasetMeta(0).data[i];
           const meta2026 = chart.getDatasetMeta(1).data[i];
           if (!meta2025 || !meta2026) return;
@@ -11918,11 +11976,11 @@ async function initSnsExternal() {
           const textW = ctx.measureText(label).width;
           const padX = 6 * s, boxH = 16 * s;
           const boxX = chartArea.right + 10 * s;
-          ctx.fillStyle = isGood ? 'rgba(36,233,163,.15)' : 'rgba(219,55,45,.12)';
+          ctx.fillStyle = pill.bg;
           ctx.beginPath();
           ctx.roundRect(boxX, y - boxH/2, textW + padX * 2, boxH, 3 * s);
           ctx.fill();
-          ctx.fillStyle = isGood ? '#1a9b6f' : '#c0392b';
+          ctx.fillStyle = pill.fg;
           ctx.fillText(label, boxX + padX, y + 1);
         });
         ctx.restore();
@@ -11946,7 +12004,7 @@ async function initSnsExternal() {
         indexAxis: 'y',
         responsive: true,
         maintainAspectRatio: false,
-        layout: { padding: { right: 64 } }, // room for the fixed YOY% pill column
+        layout: { padding: { right: pillPadRight } }, // room for the fixed YOY% pill column (wider for "No Sales Last Year")
         plugins: {
           legend: { display: false },
           tooltip: {
@@ -12028,7 +12086,8 @@ async function initSnsExternal() {
         setKpiValue('pd-kpi-units-organic', fmt(organicUnits));
         setBadge('pd-kpi-units-organic', prevOrganic != null ? pct(organicUnits, prevOrganic) : null);
 
-        buildTopSellersChart(curr.rows, prev ? prev.rows : [], nameMap);
+        buildTopSellersChart(curr.rows, prev ? prev.rows : [], nameMap,
+          { prevEnd: dates.previous ? dates.previous.end_date : null, firstLive: await window.getAsinFirstLive() });
 
       } catch (err) {
         console.error('[PrimeDayReport]', err.message);
@@ -12359,7 +12418,7 @@ window.initEventStrategyHeader = async function () {
   // its actual years), PBDD and BFCM's most-recent pair is 2025-vs-2024, so
   // this needs to be dynamic per event rather than copying Prime Day's
   // hardcoded years.
-  function buildTopSellersChart(prefix, eventLabel, currYear, prevYear, currRows, prevRows, nameMap) {
+  function buildTopSellersChart(prefix, eventLabel, currYear, prevYear, currRows, prevRows, nameMap, zeroCtx) {
     const byAsin = {};
     currRows.forEach(r => {
       const asin = (r.asin || '').trim().toUpperCase();
@@ -12378,6 +12437,9 @@ window.initEventStrategyHeader = async function () {
       .map(([asin, v]) => ({ asin, name: nameMap[asin] || asin, ...v }))
       .sort((a, b) => b.curr - a.curr)
       .slice(0, TOP_SELLERS_COUNT);
+    // "New" / "No Sales Last Year" instead of a % from zero (2026-12-01).
+    entries.forEach(e => { if (e.prev === 0 && e.curr > 0 && zeroCtx) e.zeroKind = window.zeroPrevKind(e.asin, zeroCtx.prevEnd, zeroCtx.firstLive); });
+    const pillPadRight = entries.some(e => e.zeroKind === 'nosales') ? 132 : 64;
 
     const emptyEl = document.getElementById(`${prefix}-top-sellers-empty`);
     if (!entries.length) {
@@ -12426,9 +12488,8 @@ window.initEventStrategyHeader = async function () {
         ctx.font = `700 ${10 * s}px 'Montserrat', sans-serif`;
         ctx.textAlign = 'left';
         entries.forEach((e, i) => {
-          const p = pct(e.curr, e.prev);
-          const label = `${p > 0 ? '+' : ''}${p}%`;
-          const isGood = p >= 0;
+          const pill = window.topSellerPill(e, pct);
+          const label = pill.label;
           const metaPrev = chart.getDatasetMeta(0).data[i];
           const metaCurr = chart.getDatasetMeta(1).data[i];
           if (!metaPrev || !metaCurr) return;
@@ -12436,11 +12497,11 @@ window.initEventStrategyHeader = async function () {
           const textW = ctx.measureText(label).width;
           const padX = 6 * s, boxH = 16 * s;
           const boxX = chartArea.right + 10 * s;
-          ctx.fillStyle = isGood ? 'rgba(36,233,163,.15)' : 'rgba(219,55,45,.12)';
+          ctx.fillStyle = pill.bg;
           ctx.beginPath();
           ctx.roundRect(boxX, y - boxH/2, textW + padX * 2, boxH, 3 * s);
           ctx.fill();
-          ctx.fillStyle = isGood ? '#1a9b6f' : '#c0392b';
+          ctx.fillStyle = pill.fg;
           ctx.fillText(label, boxX + padX, y + 1);
         });
         ctx.restore();
@@ -12465,7 +12526,7 @@ window.initEventStrategyHeader = async function () {
         indexAxis: 'y',
         responsive: true,
         maintainAspectRatio: false,
-        layout: { padding: { right: 64 } },
+        layout: { padding: { right: pillPadRight } }, // wider for "No Sales Last Year"
         plugins: {
           legend: { display: false },
           tooltip: {
@@ -12544,7 +12605,8 @@ window.initEventStrategyHeader = async function () {
           setKpiValue(`${cfg.prefix}-kpi-units-organic`, fmt(organicUnits));
           setBadge(`${cfg.prefix}-kpi-units-organic`, prevOrganic != null ? pct(organicUnits, prevOrganic) : null);
 
-          buildTopSellersChart(cfg.prefix, cfg.eventName, currYear, prevYear, curr.rows, prev ? prev.rows : [], nameMap);
+          buildTopSellersChart(cfg.prefix, cfg.eventName, currYear, prevYear, curr.rows, prev ? prev.rows : [], nameMap,
+            { prevEnd: dates.previous ? dates.previous.end_date : null, firstLive: await window.getAsinFirstLive() });
 
         } catch (err) {
           console.error(`[EventReport:${cfg.prefix}]`, err.message);
