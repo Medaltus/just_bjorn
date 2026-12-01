@@ -12167,11 +12167,11 @@ window.initEventStrategyHeader = async function () {
   // "Newderm - Amazon Orders" sheet as Prime Day (1SiYu8e2...) for Big
   // Spring Sale and Prime Big Deal Days; ad sheet is the same ad-orders
   // sheet as Prime Day (1N30haUFZ...) — only the gids (i.e. which tab)
-  // differ per event. BFCM's orders sheet is a genuinely different file
-  // (confirmed against Dashboard Mapping 2026-08-26) — évolis's own
-  // source had this pointed at the wrong file (reusing the Newderm
-  // Orders fileId with BFCM's gid, which doesn't exist there), inherited
-  // into this build and now fixed rather than carried forward.
+  // differ per event. CORRECTED 2026-12-01: BFCM's orders tab ("Black
+  // Friday and Cyber Monday", gid 942023472) is in this same orders
+  // workbook too, confirmed against the live sheets. The 2026-08-26 note
+  // that it lived in a different file was wrong (or the tab has since
+  // moved): that file is the Subscriptions workbook and has no such tab.
   const EVENTS = {
     bss: {
       eventName: 'Big Spring Sale',
@@ -12187,7 +12187,11 @@ window.initEventStrategyHeader = async function () {
     },
     bfcm: {
       eventName: 'Black Friday & Cyber Monday',
-      ordersSheetId: window.SHEET_CFG.SHEET_BFCM_ORDERS.fileId, ordersGid: '942023472',
+      // FIXED 2026-12-01: same Amazon orders workbook as the other events —
+      // its "Black Friday and Cyber Monday" tab is gid 942023472. Was reading
+      // SHEET_BFCM_ORDERS (the Subscriptions workbook), which has no such tab,
+      // so the export returned HTTP 400 and the BFCM page showed no data.
+      ordersSheetId: '1SiYu8e2-Pfi14Aiuf6SAFytWVXb4_dtdNFT6wvLFPok', ordersGid: '942023472',
       adOrdersSheetId: AD_ORDERS_SHEET_ID, adOrdersGid: '23521749',
       prefix: 'bfcm',
     },
