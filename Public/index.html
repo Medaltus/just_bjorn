@@ -74,6 +74,86 @@
     console.error('[SHEET_CFG] failed to load sheet config — dashboard will show empty states.', e);
   }
 })();
+
+// ── Events tab: per-brand row selection ─────────────────────────────────
+// Added 2026-12-01 per Jaclyn. The Events tab (Master SKU workbook, gid
+// 347530381) has columns Event Name, start_date, end_date, Brands.
+//   • Brands blank  = the row applies to every brand.
+//   • Brands filled = comma-separated display names; the row applies ONLY to
+//     those brands and, for them, replaces the blank row for the same event
+//     in the same year.
+// Every reader of the Events tab on this page goes through these helpers, so
+// "this year" and "last year" can never be two rows from the same year (the
+// old newest/second-newest sort made Black Friday 2026 compare to itself).
+// This dashboard's brand: display name + id (same id as INSIGHTS_BRAND_TAB).
+window.EVENTS_BRAND_NAMES = ['Just Bjorn', 'just-bjorn'];
+// Loose match: lowercase, accents dropped (so "björn" = "bjorn"), then
+// everything that isn't a letter or number removed.
+window.eventNormName = function (s) {
+  return String(s == null ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/[^a-z0-9]/g, '');
+};
+// Reads a column case-insensitively (some readers lowercase headers, some don't).
+window.eventCol = function (row, name) {
+  const want = name.toLowerCase();
+  const k = Object.keys(row || {}).find(h => h.trim().toLowerCase() === want);
+  return k ? String(row[k] == null ? '' : row[k]).trim() : '';
+};
+// One pick per (event, year) for this brand, from raw Events-tab rows.
+// Returns rows shaped like the originals (same keys), plus:
+//   _event (event name), _year ('YYYY', or '' when start_date isn't a date),
+//   _order (sheet position of the row used — for "last row" readers).
+// Rule per year: the row whose Brands lists this brand; otherwise the blank-
+// Brands row(s) (several blank rows → earliest start, latest end); rows that
+// list only other brands are ignored.
+window.eventPicksForBrand = function (rows) {
+  const mine = new Set((window.EVENTS_BRAND_NAMES || []).map(window.eventNormName));
+  const groups = {};
+  (rows || []).forEach((r, i) => {
+    const name = window.eventCol(r, 'Event Name');
+    if (!name) return;
+    const start = window.eventCol(r, 'start_date');
+    const year = /^\d{4}/.test(start) ? start.slice(0, 4) : '';
+    const brands = window.eventCol(r, 'Brands').split(',').map(window.eventNormName).filter(Boolean);
+    const key = window.eventNormName(name) + '|' + year;
+    const g = groups[key] = groups[key] || { name, year, own: [], blank: [] };
+    if (!brands.length) g.blank.push({ r, i });
+    else if (brands.some(b => mine.has(b))) g.own.push({ r, i });
+    // else: listed for other brands only — ignored
+  });
+  const picks = [];
+  Object.values(groups).forEach(g => {
+    let pick = null;
+    if (g.own.length) {
+      const o = g.own[g.own.length - 1];
+      pick = Object.assign({}, o.r, { _order: o.i });
+    } else if (g.blank.length) {
+      const base = g.blank[0];
+      pick = Object.assign({}, base.r, { _order: g.blank[g.blank.length - 1].i });
+      if (g.blank.length > 1) {
+        const starts = g.blank.map(b => window.eventCol(b.r, 'start_date')).filter(Boolean).sort();
+        const ends = g.blank.map(b => window.eventCol(b.r, 'end_date')).filter(Boolean).sort();
+        const setCol = (col, val) => { const k = Object.keys(pick).find(h => h.trim().toLowerCase() === col); if (k) pick[k] = val; };
+        if (starts.length) setCol('start_date', starts[0]);
+        if (ends.length) setCol('end_date', ends[ends.length - 1]);
+      }
+    }
+    if (pick) { pick._event = g.name; pick._year = g.year; picks.push(pick); }
+  });
+  return picks.sort((a, b) => a._order - b._order);
+};
+// This year / last year for one event. "This year" = the pick for the most
+// recent year that has one; "last year" = the pick for the year before (null
+// if that year has none). `matches(name)` decides which rows are the event.
+window.eventThisAndLastYear = function (rows, matches) {
+  const picks = window.eventPicksForBrand((rows || []).filter(r => matches(window.eventCol(r, 'Event Name'))));
+  const dated = picks.filter(p => p._year).sort((a, b) => b._year.localeCompare(a._year));
+  const undated = picks.filter(p => !p._year); // e.g. "TBD" start — treated as newest, as before
+  const current = undated[0] || dated[0] || null;
+  const curYear = current && current._year ? Number(current._year) : (dated[0] ? Number(dated[0]._year) + 1 : null);
+  const previous = curYear ? (dated.find(p => Number(p._year) === curYear - 1) || null) : null;
+  return { current, previous };
+};
 </script>
 <!-- This key is the shared Medaltus Clerk account's real publishable key, used
      identically across every brand dashboard — NOT a placeholder needing a
@@ -11385,9 +11465,9 @@ async function initSnsExternal() {
     try {
       const csv = await fetch(`https://docs.google.com/spreadsheets/d/${EVENTS_SHEET_ID}/export?format=csv&gid=${EVENTS_GID}&_cb=${Date.now()}`).then(r => r.ok ? r.text() : '').catch(() => '');
       if (!isCsv(csv)) return null;
-      const rows = parseCsv(csv).filter(r => (r['Event Name'] || '').trim() === eventName);
-      rows.sort((a,b) => (b.start_date || '').localeCompare(a.start_date || ''));
-      return rows[0] ? rows[0].start_date.slice(0,4) : null;
+      // Per-brand Events selection (2026-12-01) — see window.eventThisAndLastYear.
+      const { current } = window.eventThisAndLastYear(parseCsv(csv), n => n === eventName);
+      return current ? (current._year || String(current.start_date || '').slice(0,4)) : null;
     } catch (e) { console.warn('[InsightBlock] getLatestEventYear failed:', e.message); return null; }
   }
 
@@ -11637,9 +11717,9 @@ async function initSnsExternal() {
   async function getEventDates() {
     const csv = await fetch(sheetCsvUrl(EVENTS_SHEET_ID, EVENTS_GID)).then(r => r.ok ? r.text() : '').catch(() => '');
     if (!isCsv(csv)) return { current: null, previous: null };
-    const rows = parseCsv(csv).filter(r => (r['Event Name'] || '').trim() === 'Prime Day');
-    rows.sort((a,b) => (b.start_date || '').localeCompare(a.start_date || ''));
-    return { current: rows[0] || null, previous: rows[1] || null };
+    // Per-brand, one row per year (2026-12-01): this year vs the year before,
+    // never two rows from the same year — see window.eventThisAndLastYear.
+    return window.eventThisAndLastYear(parseCsv(csv), n => n === 'Prime Day');
   }
 
   // Total Units sums unit_count across all rows unconditionally — cancelled
@@ -12007,7 +12087,11 @@ window.initEventStrategyHeader = async function () {
       headers.forEach((h, i) => { obj[h] = cells[i] ?? ''; });
       return obj;
     });
-    const lastRow = rows[rows.length - 1];
+    // Last row in sheet order among the rows that apply to this brand
+    // (2026-12-01) — a row listing only other brands is skipped, and a
+    // brand-specific row replaces the blank one for the same event/year.
+    const applicable = window.eventPicksForBrand(rows);
+    const lastRow = applicable[applicable.length - 1];
     if (!lastRow) return;
 
     const eventName = (lastRow['Event Name'] || '').trim();
@@ -12191,9 +12275,9 @@ window.initEventStrategyHeader = async function () {
     const csv = await fetch(sheetCsvUrl(EVENTS_SHEET_ID, EVENTS_GID)).then(r => r.ok ? r.text() : '').catch(() => '');
     if (!isCsv(csv)) return { current: null, previous: null };
     const target = normEventName(eventName);
-    const rows = parseCsv(csv).filter(r => normEventName(r['Event Name']) === target);
-    rows.sort((a,b) => (b.start_date || '').localeCompare(a.start_date || ''));
-    return { current: rows[0] || null, previous: rows[1] || null };
+    // Per-brand, one row per year (2026-12-01) — fixes Black Friday 2026
+    // comparing to the other 2026 row. See window.eventThisAndLastYear.
+    return window.eventThisAndLastYear(parseCsv(csv), n => normEventName(n) === target);
   }
 
   function aggregateYear(rows, year) {
@@ -14102,7 +14186,9 @@ function trfLoad() {
     });
 
     const col = (r, ...names) => { const k = Object.keys(r).find(h => names.includes(h.trim().toLowerCase())); return k ? String(r[k] || '').trim() : ''; };
-    _trf.events = parseCsvToRows(evCsv).map(r => {
+    // One row per event per year for this brand (2026-12-01), so a second
+    // row for the same event/year (other brands' dates) isn't shaded too.
+    _trf.events = window.eventPicksForBrand(parseCsvToRows(evCsv)).map(r => {
       const start = trfNormDate(col(r, 'start_date', 'start date')), end0 = trfNormDate(col(r, 'end_date', 'end date')) || start;
       const flag = col(r, 'amazon featured event', 'amazon event').toUpperCase();
       return { name: col(r, 'event name', 'event'), start, end: end0 < start ? start : end0, amazon: flag ? flag.startsWith('Y') : true };
