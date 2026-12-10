@@ -21454,7 +21454,8 @@ async function loadAuditResultsFromSheet() {
     // Same pill-badge + headline pattern as Executive Summary on the cover
     // page (.pdfx-pill / .pdfx-cover-cols), so the two sections match
     // exactly as designed on the live dashboard. Per Jaclyn 2026-07-14.
-    return '<div class="pdfx-card" style="margin-top:0;">' +
+    // No outline (2026-12-10 per Jaclyn) — plain section, divider line above it.
+    return '<div style="margin:0;">' +
       '<span class="pdfx-pill" style="margin-bottom:12px;">Future Opportunities</span>' +
       '<div class="pdfx-cover-cols" style="gap:24px;">' + cards + '</div>' +
       '</div>';
@@ -21488,7 +21489,10 @@ async function loadAuditResultsFromSheet() {
         '</div>';
     }).join('');
     if (!cards) return '';
-    return '<div class="pdfx-card" style="margin-top:0;margin-bottom:22px;">' +
+    // No outline (2026-12-10 per Jaclyn) — the card borders/padding were using
+    // height the blurbs and footer need. The grey line between the sections is
+    // added in buildOpportunitiesPage, only when both sections have content.
+    return '<div style="margin:0;">' +
       '<span class="pdfx-pill pdfx-pill-sand" style="margin-bottom:12px;">What&rsquo;s Been Accomplished</span>' +
       '<div class="pdfx-cover-cols" style="gap:24px;">' + cards + '</div>' +
       '</div>';
@@ -21752,8 +21756,10 @@ async function loadAuditResultsFromSheet() {
       '<div class="pdfx-page pdfx-pin-footer">' + // footer pinned to the page bottom (2026-11-18)
         '<div class="pdfx-inner" style="padding:22px 46px 26px;">' +
           pdfxHeaderBand(monthYear, 'Opportunities') +
-          pdfxAccomplishedBlock() +
-          pdfxFutureOpportunitiesBlock() +
+          (function () {
+            const acc = pdfxAccomplishedBlock(), fut = pdfxFutureOpportunitiesBlock();
+            return acc + (acc && fut ? '<div style="height:1px;background:var(--border);margin:22px 0;"></div>' : '') + fut;
+          })() +
           pdfxFooter(monthYear, true) +
         '</div>' +
       '</div>';
