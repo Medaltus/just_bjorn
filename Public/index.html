@@ -2145,7 +2145,7 @@ details.inci-toggle[open] summary::before{content:'▾ ';}
       </div>
       <div class="card">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
-          <div class="card-title" style="margin-bottom:0;">Units Sold by Month</div>
+          <div class="card-title" style="margin-bottom:0;">Revenue by Month</div>
           <div id="legend-amazon" style="display:flex;align-items:center;"></div>
         </div>
         <div style="position:relative;height:320px;"><canvas id="chart-amazon"></canvas></div>
@@ -2287,7 +2287,7 @@ details.inci-toggle[open] summary::before{content:'▾ ';}
       </div>
       <div class="card">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
-          <div class="card-title" style="margin-bottom:0;">Units Sold by Month</div>
+          <div class="card-title" style="margin-bottom:0;">Revenue by Month</div>
           <div id="legend-x-amazon" style="display:flex;align-items:center;"></div>
         </div>
         <div style="position:relative;height:320px;"><canvas id="x-chart-amazon"></canvas></div>
@@ -2408,15 +2408,27 @@ details.inci-toggle[open] summary::before{content:'▾ ';}
            elements themselves. -->
       <div class="card" style="margin-bottom:20px;">
         <div class="card-title">Subscriptions</div>
-        <div class="kpi-row" style="grid-template-columns:repeat(2,1fr);margin-bottom:16px;">
+        <div class="kpi-row" style="grid-template-columns:repeat(3,1fr);margin-bottom:16px;">
           <div class="kpi-card" id="kpi-active-subs"><div class="kpi-label">Active Subscriptions</div><div class="kpi-value" style="font-size:36px;">123</div><div class="kpi-mom flat">Loading…</div></div>
           <div class="kpi-card" id="kpi-retention"><div class="kpi-label">Subscribe &amp; Save Retention (90 Days)</div><div class="kpi-value" style="font-size:36px;">70%</div><div class="kpi-mom flat">Loading…</div></div>
+          <!-- Added 2026-12-10 per Jaclyn — filled by window.initSnsByProduct(). -->
+          <div class="kpi-card" id="kpi-sns-unit-share"><div class="kpi-label">% of Units from Subscribe &amp; Save</div><div class="kpi-value" style="font-size:36px;">—</div><div class="kpi-mom flat">Loading…</div></div>
         </div>
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
           <div style="font-size:11px;color:var(--muted);font-weight:600;">Active Subscriptions by Month</div>
           <div id="legend-sns" style="display:flex;align-items:center;"></div>
         </div>
         <div style="position:relative;height:260px;"><canvas id="chart-sns"></canvas></div>
+        <!-- Active Subscriptions by Product — added 2026-12-10 per Jaclyn,
+             filled by window.initSnsByProduct(). -->
+        <div style="display:flex;align-items:baseline;justify-content:space-between;margin:20px 0 10px;">
+          <div style="font-size:11px;color:var(--muted);font-weight:600;">Active Subscriptions by Product</div>
+          <div id="sns-by-product-month" style="font-size:11px;color:var(--muted);"></div>
+        </div>
+        <table class="data-table" id="sns-by-product-table" style="width:100%;">
+          <thead><tr><th>Product</th><th>SKU</th><th style="text-align:right;">Active Subscriptions</th><th style="text-align:right;">% Change MoM</th></tr></thead>
+          <tbody id="sns-by-product-tbody"><tr><td colspan="4" style="color:var(--muted);">Loading…</td></tr></tbody>
+        </table>
       </div>
 
       <!-- Subscriptions Key Insight — added 2026-10-06 per Jaclyn; same markup
@@ -5668,7 +5680,9 @@ async function initSns() {
   // Renders up to 4 years of data stopping at the last full calendar month.
   // Colors: current year green, prior navy, -2 sand, -3 grey.
   async function buildRevenueChart(currentYear) {
-    const revCsv = await fetch(sheetCsvUrl(REVENUE_SHEET_ID, REVENUE_GID))
+    // CHANGED 2026-12-10 per Jaclyn: chart shows REVENUE, not units — from the
+    // Stewardship Summary sheet's just-bjorn tab, column I ("revenue").
+    const revCsv = await fetch(sheetCsvUrl(window.SHEET_CFG.SHEET_STEWARDSHIP_SUMMARY.fileId, window.SHEET_CFG.SHEET_STEWARDSHIP_SUMMARY.gid) + `&_cb=${Date.now()}`)
       .then(r => r.ok ? r.text() : '')
       .catch(() => '');
 
@@ -5678,7 +5692,7 @@ async function initSns() {
     const headers = parseCsvLine(lines[0]).map(h => h.replace(/^"|"$/g,'').trim().toUpperCase());
     const monthIdx   = headers.indexOf('MONTH');
     const yearIdx    = headers.indexOf('YEAR');
-    const unitsIdx = headers.indexOf('UNITS SOLD');
+    const unitsIdx = headers.indexOf('REVENUE'); // Stewardship Summary col I (name kept so the rest of the chart code is unchanged)
     if (monthIdx < 0 || yearIdx < 0 || unitsIdx < 0) return;
 
     // Parse all rows into { year, month(1-12), unitsSold } — per Jaclyn
@@ -5690,7 +5704,7 @@ async function initSns() {
       const cols    = parseCsvLine(lines[i]);
       const yr      = parseInt((cols[yearIdx]  || '').replace(/^"|"$/g,''), 10);
       const mo      = parseInt((cols[monthIdx] || '').replace(/^"|"$/g,''), 10);
-      const units     = parseInt((cols[unitsIdx] || '').replace(/^"|"$/g,'').replace(/[$,]/g,''), 10) || 0;
+      const units     = parseFloat((cols[unitsIdx] || '').replace(/^"|"$/g,'').replace(/[$,]/g,'')) || 0; // revenue $
       if (yr && mo >= 1 && mo <= 12) {
         // Defensive: guards against corrupted YEAR cells at the source
         // (confirmed 2026-07-14 — the most recent 3 rows in the Website
@@ -5747,7 +5761,7 @@ async function initSns() {
 
     if (datasets.length === 0) return;
 
-    const fmtUnits = v => v == null ? '' : (v >= 1000 ? (v / 1000).toFixed(1) + 'k' : v.toFixed(0));
+    const fmtUnits = v => v == null ? '' : '$' + (v >= 1000 ? (v / 1000).toFixed(1) + 'k' : v.toFixed(0)); // revenue $
 
     if (window._amazonChart) window._amazonChart.destroy();
     window._amazonChart = new Chart(document.getElementById('chart-amazon'), {
@@ -5762,7 +5776,7 @@ async function initSns() {
           // the plot area — position/align could only move it within the
           // canvas, never up into the title's own row. Per Jaclyn 2026-07-15.
           legend: { display: false },
-          tooltip: { callbacks: { label: ctx => ` ${ctx.dataset.label}: ${fmtUnits(ctx.parsed.y)}` } },
+          tooltip: { callbacks: { label: ctx => ` ${ctx.dataset.label}: $${Math.round(ctx.parsed.y).toLocaleString()}` } },
         },
         scales: {
           x: { grid: { color: 'rgba(0,0,0,0.04)' } },
@@ -7743,7 +7757,9 @@ async function initSns() {
   // Renders up to 4 years of data stopping at the last full calendar month.
   // Colors: current year green, prior navy, -2 sand, -3 grey.
   async function buildRevenueChart(currentYear) {
-    const revCsv = await fetch(sheetCsvUrl(REVENUE_SHEET_ID, REVENUE_GID))
+    // CHANGED 2026-12-10 per Jaclyn: chart shows REVENUE, not units — from the
+    // Stewardship Summary sheet's just-bjorn tab, column I ("revenue").
+    const revCsv = await fetch(sheetCsvUrl(window.SHEET_CFG.SHEET_STEWARDSHIP_SUMMARY.fileId, window.SHEET_CFG.SHEET_STEWARDSHIP_SUMMARY.gid) + `&_cb=${Date.now()}`)
       .then(r => r.ok ? r.text() : '')
       .catch(() => '');
 
@@ -7753,7 +7769,7 @@ async function initSns() {
     const headers = parseCsvLine(lines[0]).map(h => h.replace(/^"|"$/g,'').trim().toUpperCase());
     const monthIdx   = headers.indexOf('MONTH');
     const yearIdx    = headers.indexOf('YEAR');
-    const unitsIdx = headers.indexOf('UNITS SOLD');
+    const unitsIdx = headers.indexOf('REVENUE'); // Stewardship Summary col I (name kept so the rest of the chart code is unchanged)
     if (monthIdx < 0 || yearIdx < 0 || unitsIdx < 0) return;
 
     // Parse all rows into { year, month(1-12), unitsSold } — per Jaclyn
@@ -7765,7 +7781,7 @@ async function initSns() {
       const cols    = parseCsvLine(lines[i]);
       const yr      = parseInt((cols[yearIdx]  || '').replace(/^"|"$/g,''), 10);
       const mo      = parseInt((cols[monthIdx] || '').replace(/^"|"$/g,''), 10);
-      const units     = parseInt((cols[unitsIdx] || '').replace(/^"|"$/g,'').replace(/[$,]/g,''), 10) || 0;
+      const units     = parseFloat((cols[unitsIdx] || '').replace(/^"|"$/g,'').replace(/[$,]/g,'')) || 0; // revenue $
       if (yr && mo >= 1 && mo <= 12) {
         // Defensive: guards against corrupted YEAR cells at the source
         // (confirmed 2026-07-14 — the most recent 3 rows in the Website
@@ -7822,7 +7838,7 @@ async function initSns() {
 
     if (datasets.length === 0) return;
 
-    const fmtUnits = v => v == null ? '' : (v >= 1000 ? (v / 1000).toFixed(1) + 'k' : v.toFixed(0));
+    const fmtUnits = v => v == null ? '' : '$' + (v >= 1000 ? (v / 1000).toFixed(1) + 'k' : v.toFixed(0)); // revenue $
 
     if (window._amazonExtChart) window._amazonExtChart.destroy();
     window._amazonExtChart = new Chart(document.getElementById('x-chart-amazon'), {
@@ -7837,7 +7853,7 @@ async function initSns() {
           // the plot area — position/align could only move it within the
           // canvas, never up into the title's own row. Per Jaclyn 2026-07-15.
           legend: { display: false },
-          tooltip: { callbacks: { label: ctx => ` ${ctx.dataset.label}: ${fmtUnits(ctx.parsed.y)}` } },
+          tooltip: { callbacks: { label: ctx => ` ${ctx.dataset.label}: $${Math.round(ctx.parsed.y).toLocaleString()}` } },
         },
         scales: {
           x: { grid: { color: 'rgba(0,0,0,0.04)' } },
@@ -12926,8 +12942,98 @@ window.bmRenderMomentumCards = function () {
 // Audit/Products — see runListingAudit's skuToCategory for the original
 // build of this lookup) + triggers the now-relocated initSns() for the
 // Subscriptions card, moved here from Marketing > Opportunities.
+// ── Subscriptions by product + % of units from Subscribe & Save ────────────
+// Added 2026-12-10 per Jaclyn. Fills the "Active Subscriptions by Product"
+// table and the "% of Units from Subscribe & Save" KPI on Marketing > Insights.
+// Source: Amazon Subscriptions Cache workbook (same file as
+// SHEET_SUBSCRIPTIONS), tab "just-bjorn by product" (gid 1736437690):
+// active_subscriptions and sns_units_shipped per product per month.
+// % of units = sum of sns_units_shipped ÷ total Amazon units for the month
+// (Stewardship Summary "units", the same sheet as the Amazon revenue chart).
+// Month = last COMPLETED month, same as the Active Subscriptions card.
+const SNS_BY_PRODUCT_GID = '1736437690';
+window.initSnsByProduct = async function () {
+  const tbody = document.getElementById('sns-by-product-tbody');
+  const kpi = document.getElementById('kpi-sns-unit-share');
+  if (!tbody && !kpi) return;
+  const num = v => { const n = parseFloat(String(v == null ? '' : v).replace(/[$,%\s]/g, '')); return isNaN(n) ? null : n; };
+  const esc = t => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+  try {
+    const subsCfg = window.SHEET_CFG.SHEET_SUBSCRIPTIONS || {}, stewCfg = window.SHEET_CFG.SHEET_STEWARDSHIP_SUMMARY || {};
+    const get = (fid, gid) => fetch(ovCsvUrl(fid || '', gid || '') + `&_cb=${Date.now()}`).then(r => r.ok ? r.text() : '').catch(() => '');
+    const [prodCsv, stewCsv] = await Promise.all([get(subsCfg.fileId, SNS_BY_PRODUCT_GID), get(stewCfg.fileId, stewCfg.gid)]);
+    const okCsv = t => t && t.trim() && !t.trim().startsWith('<');
+    if (!okCsv(prodCsv)) throw new Error('subscriptions-by-product tab did not load');
+    const now = new Date(), curKey = now.getFullYear() * 12 + now.getMonth(); // year*12 + (month-1)
+    const keyOf = r => { const y = parseInt(r.year, 10), m = parseInt(r.month, 10); return (y && m) ? y * 12 + (m - 1) : null; };
+    const rows = parseCsvToRows(prodCsv).filter(r => { const k = keyOf(r); return k != null && k < curKey; }); // completed months only
+    if (!rows.length) throw new Error('no completed-month rows');
+    const latest = Math.max(...rows.map(keyOf)), prev = latest - 1;
+    const byKey = k => rows.filter(r => keyOf(r) === k);
+    const cur = byKey(latest), prior = byKey(prev);
+    const priorBySku = {}; prior.forEach(r => { priorBySku[(r.sku || r.asin || '').trim().toUpperCase()] = r; });
+    const monthLabel = k => `${MONTHS[k % 12]} ${Math.floor(k / 12)}`;
+
+    // ── Table ──
+    if (tbody) {
+      const items = cur.map(r => {
+        const key = (r.sku || r.asin || '').trim().toUpperCase();
+        const now_ = num(r.active_subscriptions) || 0;
+        const pr = priorBySku[key] ? num(priorBySku[key].active_subscriptions) : null;
+        return { product: (r.product || r.sku || r.asin || '').trim(), sku: (r.sku || '').trim(), now: now_, prev: pr };
+      }).sort((a, b) => b.now - a.now || a.product.localeCompare(b.product));
+      // tp-mom-* classes so the PDF table keeps the up/down colors
+      // (pdfxTableRows reads them); sized up inline for this table.
+      const st = 'style="font-size:12px;font-weight:600;margin-left:0;"';
+      const chg = (a, b) => {
+        if (b == null || b === 0) return a > 0 ? `<span class="tp-mom-up" ${st}>New</span>` : `<span class="tp-mom-flat" ${st}>—</span>`;
+        const p = Math.round((a - b) / b * 100);
+        const cls = p > 0 ? 'tp-mom-up' : p < 0 ? 'tp-mom-dn' : 'tp-mom-flat';
+        return `<span class="${cls}" ${st}>${p > 0 ? '▲ ' : p < 0 ? '▼ ' : ''}${Math.abs(p)}%</span>`;
+      };
+      const totNow = items.reduce((t, x) => t + x.now, 0);
+      const totPrev = prior.length ? prior.reduce((t, r) => t + (num(r.active_subscriptions) || 0), 0) : null;
+      tbody.innerHTML = items.map(x => `<tr><td style="font-weight:600;">${esc(x.product)}</td><td style="color:var(--muted);">${esc(x.sku)}</td><td style="text-align:right;font-weight:600;">${x.now.toLocaleString()}</td><td style="text-align:right;">${chg(x.now, x.prev)}</td></tr>`).join('')
+        + (items.length > 1 ? `<tr style="border-top:2px solid var(--border);"><td style="font-weight:700;">Total</td><td></td><td style="text-align:right;font-weight:700;">${totNow.toLocaleString()}</td><td style="text-align:right;">${chg(totNow, totPrev)}</td></tr>` : '');
+      const lbl = document.getElementById('sns-by-product-month');
+      if (lbl) lbl.textContent = `${monthLabel(latest)} vs ${monthLabel(prev)}`;
+    }
+
+    // ── % of units from Subscribe & Save ──
+    if (kpi) {
+      const unitsByKey = {};
+      if (okCsv(stewCsv)) parseCsvToRows(stewCsv).forEach(r => { const k = keyOf(r); const u = num(r.units); if (k != null && u != null) unitsByKey[k] = u; });
+      const share = k => {
+        const list = byKey(k); const total = unitsByKey[k];
+        if (!list.length || !total) return null;
+        const sns = list.reduce((t, r) => t + (num(r.sns_units_shipped) || 0), 0);
+        return sns / total * 100;
+      };
+      const v = share(latest), pv = share(prev);
+      const valEl = kpi.querySelector('.kpi-value'), momEl = kpi.querySelector('.kpi-mom');
+      if (v == null) { valEl.textContent = '—'; momEl.className = 'kpi-mom flat'; momEl.textContent = 'No unit data for this month'; }
+      else {
+        valEl.textContent = Math.round(v) + '%';
+        if (pv == null) { momEl.className = 'kpi-mom flat'; momEl.textContent = '—'; }
+        else {
+          const pp = Math.round(v - pv); // percentage points, same style as the Retention card
+          momEl.className = 'kpi-mom ' + (pp === 0 ? 'flat' : pp > 0 ? 'up' : 'dn');
+          momEl.textContent = `${pp === 0 ? '' : pp > 0 ? '▲ ' : '▼ '}${Math.abs(pp)}% MOM`;
+        }
+      }
+      console.log('[JustBjorn][sns-by-product] month', monthLabel(latest), '— S&S share', v, '% (prior', pv, ')');
+    }
+  } catch (err) {
+    console.warn('[JustBjorn][sns-by-product]', err.message);
+    if (tbody) tbody.innerHTML = `<tr><td colspan="4" style="color:var(--muted);">Could not load subscriptions by product — ${esc(err.message)}</td></tr>`;
+    if (kpi) { kpi.querySelector('.kpi-value').textContent = '—'; const m = kpi.querySelector('.kpi-mom'); m.className = 'kpi-mom flat'; m.textContent = 'Unavailable'; }
+  }
+};
+
 window.initSalesInsights = async function () {
   initSns(); // Subscriptions card — moved here, function itself unchanged
+  if (typeof window.initSnsByProduct === 'function') window.initSnsByProduct(); // by-product table + S&S unit share (2026-12-10)
 
   const canvas = document.getElementById('chart-category-sales');
   if (!canvas) return;
@@ -20861,8 +20967,8 @@ async function loadAuditResultsFromSheet() {
       const PDFX_CHART_TARGET_HEIGHT_PX = {
         _amazonChart: 190,
         _walmartChart: 190,
-        _categorySalesChart: 170, // was 220; Insights page ran over 11in (2026-10-06)
-        _snsChart: 110, // was 190; Insights page ran over 11in (2026-10-06)
+        _categorySalesChart: 220, // back to 220 (2026-12-10): Insights now has its own page
+        _snsChart: 160, // 2026-12-10: Subscriptions page (KPIs + chart + by-product table + insight); 190 ran 8px over
         _investChart: 170,
         _impressChart: 150,
         mfcShippedChartInstance: 150,
@@ -21224,7 +21330,7 @@ async function loadAuditResultsFromSheet() {
           '<div class="pdfx-chlabel">Channel Performance</div>' +
           '<div class="pdfx-chrow"><span class="pdfx-chname">Amazon</span><span class="pdfx-chdate">' + pdfxEscape(dateRange) + '</span></div>' +
           '<div class="pdfx-kpis">' + kpis.map(pdfxKpiCardHtml).join('') + '</div>' +
-          '<div class="pdfx-card"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;"><div class="pdfx-card-title" style="margin-bottom:0;">Units Sold by Month</div><div>' + pdfxLegendHtml('legend-amazon') + '</div></div>' + pdfxChartBlock('_amazonChart') + '</div>' +
+          '<div class="pdfx-card"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;"><div class="pdfx-card-title" style="margin-bottom:0;">Revenue by Month</div><div>' + pdfxLegendHtml('legend-amazon') + '</div></div>' + pdfxChartBlock('_amazonChart') + '</div>' +
           '<div class="pdfx-card"><div class="pdfx-card-title">Top Selling Products <span style="font-weight:400;color:var(--muted);">(by Units)</span></div>' +
             pdfxTableHtml(['#', 'Product', 'Units', 'Units (Ads)', 'Units (Organic)'], rows) +
           '</div>' +
@@ -21521,26 +21627,50 @@ async function loadAuditResultsFromSheet() {
   // actually lives on the live dashboard since Stage 2), and the
   // editable Key Insight text.
   function buildSalesInsightsPage(monthYear) {
-    const subsKpis = ['kpi-active-subs', 'kpi-retention'].map(pdfxKpi);
+    // SPLIT INTO TWO PAGES 2026-12-10 per Jaclyn's additions (S&S unit-share
+    // KPI + Active Subscriptions by Product table): one page measured 1,036px
+    // of the 1,056px limit before those, so they could not fit on it.
+    //   Page 1 "Insights":      Unit Sales by Product Category + Key Insight
+    //   Page 2 "Subscriptions": 3 KPI cards, YOY chart, by-product table,
+    //                           Subscriptions Key Insight
+    // Both pages pin the footer to the bottom (pdfx-pin-footer).
+    const subsKpis = ['kpi-active-subs', 'kpi-retention', 'kpi-sns-unit-share'].map(pdfxKpi);
     const keyInsight = pdfxText('#catinsight-disp');
-    const subsInsight = pdfxText('#subsinsight-disp'); // added 2026-10-06; empty = omitted
-    return '' +
-      '<div class="pdfx-page">' +
-        '<div class="pdfx-inner" style="padding:22px 46px 0;">' + // tighter, like Opportunities (2026-10-06)
+    const subsInsight = pdfxText('#subsinsight-disp'); // empty = omitted
+    const prodRows = pdfxTableRows('sns-by-product-tbody');
+    const prodMonth = pdfxText('#sns-by-product-month');
+    const page1 =
+      '<div class="pdfx-page pdfx-pin-footer">' +
+        '<div class="pdfx-inner" style="padding:22px 46px 26px;">' + // same bottom margin as Opportunities, so the pinned footer isn't flush to the edge
           pdfxHeaderBand(monthYear, 'Sales') +
           '<div class="pdfx-chlabel">Insights</div>' +
           '<div class="pdfx-card" style="margin-top:6px;margin-bottom:14px;"><div class="pdfx-card-title">Unit Sales by Product Category</div>' + pdfxChartBlock('_categorySalesChart') + '</div>' +
-          '<div class="pdfx-card" style="margin-bottom:14px;">' +
-            '<div class="pdfx-card-title">Subscriptions</div>' +
-            '<div class="pdfx-kpis n2" style="margin-bottom:10px;">' + subsKpis.map(pdfxKpiCardHtml).join('') + '</div>' +
-            '<div style="font-size:11px;font-weight:600;color:var(--muted);margin-bottom:6px;">Active Subscriptions by Month</div>' +
-            pdfxChartBlock('_snsChart') +
-            (subsInsight ? '<div class="pdfx-insight" style="margin-top:10px;">' + pdfxEscape(subsInsight) + '</div>' : '') +
-          '</div>' +
           (keyInsight ? '<div class="pdfx-card" style="margin-bottom:0;"><div class="pdfx-card-title">Key Insight</div><div class="pdfx-insight">' + pdfxEscape(keyInsight) + '</div></div>' : '') +
-          pdfxFooter(monthYear, true) + // compact footer, like Opportunities
+          pdfxFooter(monthYear, true) +
         '</div>' +
       '</div>';
+    const page2 =
+      '<div class="pdfx-page pdfx-pin-footer">' +
+        '<div class="pdfx-inner" style="padding:22px 46px 26px;">' + // same bottom margin as Opportunities, so the pinned footer isn't flush to the edge
+          pdfxHeaderBand(monthYear, 'Sales') +
+          '<div class="pdfx-chlabel">Subscriptions</div>' +
+          '<div class="pdfx-kpis n3" style="margin-top:6px;margin-bottom:14px;">' + subsKpis.map(pdfxKpiCardHtml).join('') + '</div>' +
+          '<div class="pdfx-card" style="margin-bottom:14px;">' +
+            '<div class="pdfx-card-title">Active Subscriptions by Month</div>' +
+            pdfxChartBlock('_snsChart') +
+          '</div>' +
+          '<div class="pdfx-card" style="margin-bottom:' + (subsInsight ? '14px' : '0') + ';">' +
+            '<div style="display:flex;justify-content:space-between;align-items:baseline;">' +
+              '<div class="pdfx-card-title">Active Subscriptions by Product</div>' +
+              (prodMonth ? '<div style="font-size:10px;color:var(--muted);">' + pdfxEscape(prodMonth) + '</div>' : '') +
+            '</div>' +
+            pdfxTableHtml(['Product', 'SKU', 'Active Subscriptions', '% Change MoM'], prodRows) +
+          '</div>' +
+          (subsInsight ? '<div class="pdfx-card" style="margin-bottom:0;"><div class="pdfx-card-title">Subscriptions Key Insight</div><div class="pdfx-insight">' + pdfxEscape(subsInsight) + '</div></div>' : '') +
+          pdfxFooter(monthYear, true) +
+        '</div>' +
+      '</div>';
+    return page1 + page2;
   }
 
   function buildBrandMomentumPages(monthYear) {
@@ -22200,6 +22330,7 @@ html,body{height:auto!important;margin:0!important;padding:0!important;backgroun
         (includeSections.stewardship   && typeof window.initStewardshipLive === 'function')        ? window.initStewardshipLive()        : null,
         (includeSections.fulfillment   && typeof window.initMarketingFulfillmentCS === 'function')  ? window.initMarketingFulfillmentCS() : null,
         (includeSections.insights && typeof window.initSalesInsights === 'function') ? window.initSalesInsights() : null,
+        (includeSections.insights && typeof window.initSnsByProduct === 'function') ? window.initSnsByProduct() : null, // by-product table + S&S share (2026-12-10)
         (includeSections.brandMomentum && typeof window.initBrandMomentum === 'function') ? window.initBrandMomentum() : null,
         // Prime Day's KPIs/chart are lazy-loaded on tab click — if it's
         // checked for inclusion but the tab was never opened this session,
