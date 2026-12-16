@@ -3147,15 +3147,15 @@ details.inci-toggle[open] summary::before{content:'▾ ';}
     <!-- ── Stock Levels ── -->
     <div class="channel-page active" id="ix-stock">
       <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:20px;">
-        <div class="kpi-card" style="border-top:3px solid var(--navy);"><div class="kpi-label">Total SKUs</div><div class="kpi-value" id="ix-kpi-total-skus">—</div><div style="font-size:11px;color:var(--muted);margin-top:4px;">Active products</div></div>
-        <div class="kpi-card" style="border-top:3px solid var(--green);"><div class="kpi-label">Total Units On Hand</div><div class="kpi-value" id="ix-kpi-units-onhand">—</div><div style="font-size:11px;color:var(--muted);margin-top:4px;">Across all SKUs</div></div>
+        <div class="kpi-card" style="border-top:3px solid var(--navy);"><div class="kpi-label">Total Product SKUs</div><div class="kpi-value" id="ix-kpi-total-skus">—</div><div style="font-size:11px;color:var(--muted);margin-top:4px;">Active products</div></div>
+        <div class="kpi-card" style="border-top:3px solid var(--green);"><div class="kpi-label">Total Units On Hand</div><div class="kpi-value" id="ix-kpi-units-onhand">—</div><div style="font-size:11px;color:var(--muted);margin-top:4px;">Across all products</div></div>
         <div class="kpi-card" style="border-top:3px solid var(--danger);"><div class="kpi-label">Out of Stock</div><div class="kpi-value" id="ix-kpi-oos">—</div><div style="font-size:11px;color:var(--muted);margin-top:4px;">SKUs at zero</div></div>
         <div class="kpi-card" style="border-top:3px solid var(--warn);"><div class="kpi-label">Low Stock</div><div class="kpi-value" id="ix-kpi-low">—</div><div style="font-size:11px;color:var(--muted);margin-top:4px;">10 units or fewer</div></div>
       </div>
 
       <div class="ppc-card">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px;flex-wrap:wrap;">
-          <input type="text" id="ix-stock-search" placeholder="Search SKU, product name…" style="flex:1;min-width:220px;padding:8px 12px;border:1px solid var(--border);border-radius:8px;font-family:var(--font);font-size:12.5px;">
+          <input type="text" id="ix-stock-search" placeholder="Search SKU, product or packaging name…" style="flex:1;min-width:220px;padding:8px 12px;border:1px solid var(--border);border-radius:8px;font-family:var(--font);font-size:12.5px;">
           <div style="display:flex;gap:8px;align-items:center;">
             <span id="ix-stock-updated" style="font-size:11px;color:var(--muted);"></span>
             <button class="asn-btn-secondary" onclick="downloadStockLevelsCsv()">⬇ Download CSV</button>
@@ -3163,13 +3163,36 @@ details.inci-toggle[open] summary::before{content:'▾ ';}
           </div>
         </div>
         <div id="ix-stock-count" style="font-size:11.5px;color:var(--muted);margin-bottom:8px;"></div>
-        <div style="overflow-x:auto;">
-          <table class="data-table">
-            <thead><tr>
-              <th>SKU</th><th>Product Name</th><th>On Hand</th><th>Inbound</th>
-            </tr></thead>
-            <tbody id="ix-stock-tbody"><tr><td colspan="4" style="text-align:center;padding:20px;color:var(--muted);font-style:italic;">Loading…</td></tr></tbody>
-          </table>
+        <!-- Products and Packaging Materials side by side (2026-12-16 per Jaclyn). -->
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:start;">
+          <div style="min-width:0;">
+            <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px;">
+              <div class="ppc-card-title" style="margin-bottom:0;">Products</div>
+              <span id="ix-prod-count" style="font-size:11px;color:var(--muted);"></span>
+            </div>
+            <div style="overflow-x:auto;">
+              <table class="data-table">
+                <thead><tr>
+                  <th>SKU</th><th>Product Name</th><th>On Hand</th><th>Inbound</th>
+                </tr></thead>
+                <tbody id="ix-stock-tbody"><tr><td colspan="4" style="text-align:center;padding:20px;color:var(--muted);font-style:italic;">Loading…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+          <div style="min-width:0;">
+            <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px;">
+              <div class="ppc-card-title" style="margin-bottom:0;">Packaging Materials</div>
+              <span id="ix-pack-count" style="font-size:11px;color:var(--muted);"></span>
+            </div>
+            <div style="overflow-x:auto;">
+              <table class="data-table">
+                <thead><tr>
+                  <th>SKU</th><th>Item</th><th>On Hand</th><th>Inbound</th>
+                </tr></thead>
+                <tbody id="ix-pack-tbody"><tr><td colspan="4" style="text-align:center;padding:20px;color:var(--muted);font-style:italic;">Loading…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
         </div>
         <div class="ppc-note">ℹ Inbound will populate once an ASN is uploaded for that SKU.</div>
       </div>
@@ -4675,7 +4698,7 @@ window.applyEventsApprovalLock = function () {
       }
     } catch (e) { console.warn('[EventsExternal] approval check failed for', eventName, e.message); }
     pg.classList.toggle('ev-ok', approved);
-    setMsg(pg, approved ? '' : `The ${eventName}${year ? ' ' + year : ''} report will appear here once it's approved.`);
+    setMsg(pg, approved ? '' : `${eventName} data coming soon`);
     console.log('[EventsExternal]', eventName, year, approved ? 'Approved — shown' : 'not approved — hidden');
   })).catch(() => { window.__eventsLockPromise = null; });
   return window.__eventsLockPromise;
@@ -10051,6 +10074,11 @@ async function initSns(opts) {
           available: c.available,
           lastUpdated: c.lastUpdated,
           discontinued: _skuStatusMap[sku] === 'DELETED',
+          // Products = SKUs on the master Product Short Name tab (unless their
+          // SKU Type is PACKAGING); everything else on the consignment tab is
+          // a packaging material (boxes, jars, inserts, cards, scoops...).
+          // Added 2026-12-16 per Jaclyn -- shown in a separate table.
+          kind: (sku in _skuNameMap && _skuTypeMap[sku] !== 'PACKAGING') ? 'product' : 'packaging',
         };
       })
         // Discontinued (Status = DELETED on the master sheet) products drop
@@ -10058,7 +10086,8 @@ async function initSns(opts) {
         .filter(r => !(r.discontinued && r.onHand === 0));
       console.log('[InventoryExternal][qa]', _stockRows.length, 'SKUs from the consignment sheet.');
 
-      renderStockLevelsKpis(_stockRows);
+      // KPI cards = products only; packaging has its own table below.
+      renderStockLevelsKpis(_stockRows.filter(r => r.kind === 'product'));
       wireStockSearch();
       renderStockLevelsTable();
 
@@ -10088,46 +10117,53 @@ async function initSns(opts) {
   }
 
   function renderStockLevelsTable() {
-    const tbody = document.getElementById('ix-stock-tbody');
     const countEl = document.getElementById('ix-stock-count');
-    if (!tbody) return;
     const q = (document.getElementById('ix-stock-search')?.value || '').trim().toLowerCase();
-    const filtered = q
-      ? _stockRows.filter(r => r.sku.toLowerCase().includes(q) || r.name.toLowerCase().includes(q))
-      : _stockRows;
+    const match = r => !q || r.sku.toLowerCase().includes(q) || r.name.toLowerCase().includes(q);
+    const products = _stockRows.filter(r => r.kind === 'product'), packaging = _stockRows.filter(r => r.kind === 'packaging');
+    const fp = products.filter(match), fk = packaging.filter(match);
     if (countEl) {
       countEl.textContent = q
-        ? `${filtered.length.toLocaleString()} of ${_stockRows.length.toLocaleString()} SKUs`
-        : `${filtered.length.toLocaleString()} SKUs`;
+        ? `${(fp.length + fk.length).toLocaleString()} of ${_stockRows.length.toLocaleString()} SKUs match`
+        : `${products.length.toLocaleString()} products · ${packaging.length.toLocaleString()} packaging materials`;
     }
-    if (!filtered.length) {
-      tbody.innerHTML = `<tr><td colspan="4" style="text-align:center;padding:20px;color:var(--muted);font-style:italic;">${_stockRows.length ? 'No matching SKUs.' : 'No consignment data yet.'}</td></tr>`;
-      return;
-    }
-    tbody.innerHTML = filtered
-      .slice()
-      .sort((a, b) => (a.discontinued === b.discontinued ? a.sku.localeCompare(b.sku) : (a.discontinued ? 1 : -1)))
-      .map(r => {
-        const inbound = _inboundBySku[r.sku];
-        const rowStyle = r.discontinued ? ' style="opacity:0.5;"' : '';
-        const badge = r.discontinued ? ' <span style="font-size:9.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);border:1px solid var(--border);border-radius:10px;padding:1px 6px;">Discontinued</span>' : '';
-        return `<tr${rowStyle}>
-        <td>${escapeHtml(r.sku)}</td>
-        <td>${escapeHtml(r.name)}${badge}</td>
-        <td>${r.onHand.toLocaleString()}</td>
-        <td>${inbound !== undefined ? inbound.toLocaleString() : '<span style="color:var(--muted);">—</span>'}</td>
-      </tr>`;
-      }).join('');
+    const pc = document.getElementById('ix-prod-count'), kc = document.getElementById('ix-pack-count');
+    if (pc) pc.textContent = `${fp.length.toLocaleString()} SKUs`;
+    if (kc) kc.textContent = `${fk.length.toLocaleString()} SKUs`;
+    const fill = (tbodyId, rows, all, emptyText) => {
+      const tbody = document.getElementById(tbodyId);
+      if (!tbody) return;
+      if (!rows.length) {
+        tbody.innerHTML = `<tr><td colspan="4" style="text-align:center;padding:20px;color:var(--muted);font-style:italic;">${all.length ? 'No matching SKUs.' : emptyText}</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = rows
+        .slice()
+        .sort((a, b) => (a.discontinued === b.discontinued ? a.sku.localeCompare(b.sku) : (a.discontinued ? 1 : -1)))
+        .map(r => {
+          const inbound = _inboundBySku[r.sku];
+          const rowStyle = r.discontinued ? ' style="opacity:0.5;"' : '';
+          const badge = r.discontinued ? ' <span style="font-size:9.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);border:1px solid var(--border);border-radius:10px;padding:1px 6px;">Discontinued</span>' : '';
+          return `<tr${rowStyle}>
+          <td>${escapeHtml(r.sku)}</td>
+          <td>${escapeHtml(r.name)}${badge}</td>
+          <td>${r.onHand.toLocaleString()}</td>
+          <td>${inbound !== undefined ? inbound.toLocaleString() : '<span style="color:var(--muted);">—</span>'}</td>
+        </tr>`;
+        }).join('');
+    };
+    fill('ix-stock-tbody', fp, products, 'No consignment data yet.');
+    fill('ix-pack-tbody', fk, packaging, 'No packaging materials on consignment.');
   }
 
   window.downloadStockLevelsCsv = function () {
-    const headers = ['SKU', 'Product Name', 'On Hand', 'Inbound'];
+    const headers = ['Type', 'SKU', 'Name', 'On Hand', 'Inbound'];
     const lines = [headers.join(',')];
-    _stockRows.forEach(r => {
+    _stockRows.slice().sort((a, b) => (a.kind === b.kind ? a.sku.localeCompare(b.sku) : (a.kind === 'product' ? -1 : 1))).forEach(r => {
       const inbound = _inboundBySku[r.sku];
-      lines.push([r.sku, `"${(r.name || '').replace(/"/g, '""')}"`, r.onHand, inbound !== undefined ? inbound : ''].join(','));
+      lines.push([r.kind === 'product' ? 'Product' : 'Packaging Material', r.sku, `"${(r.name || '').replace(/"/g, '""')}"`, r.onHand, inbound !== undefined ? inbound : ''].join(','));
     });
-    triggerCsvDownload(lines.join('\n'), `evolis-stock-levels-${new Date().toISOString().slice(0, 10)}.csv`);
+    triggerCsvDownload(lines.join('\n'), `just-bjorn-stock-levels-${new Date().toISOString().slice(0, 10)}.csv`);
   };
 
   function triggerCsvDownload(csvText, filename) {
