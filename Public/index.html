@@ -2712,7 +2712,7 @@ details.inci-toggle[open] summary::before{content:'▾ ';}
       <div class="section-label">Key Performance Metrics</div>
       <div class="kpi-row">
         <div class="kpi-card" id="kpi-pct-revenue-invested"><div class="kpi-label">% Revenue Invested</div><div class="kpi-value">5%</div><div class="kpi-mom flat"></div></div>
-        <div class="kpi-card" id="kpi-amazon-fees"><div class="kpi-label">Amazon Fees</div><div class="kpi-value sm">$613.86</div><div class="kpi-mom flat"></div></div>
+        <div class="kpi-card" id="kpi-amazon-fees"><div class="kpi-label">Amazon Fees</div><div class="kpi-value sm">—</div><div class="kpi-mom flat"></div></div>
         <div class="kpi-card" id="kpi-pct-units-ads"><div class="kpi-label">% Units from Ads</div><div class="kpi-value">26%</div><div class="kpi-mom flat"></div></div>
         <div class="kpi-card" id="kpi-ad-clicks"><div class="kpi-label">Ad Clicks</div><div class="kpi-value">272</div><div class="kpi-mom flat">0% MOM</div></div>
         <div class="kpi-card" id="kpi-ad-impressions"><div class="kpi-label">Ad Impressions</div><div class="kpi-value">85K</div><div class="kpi-mom dn">▼ 38% MOM</div></div>
@@ -3013,7 +3013,7 @@ details.inci-toggle[open] summary::before{content:'▾ ';}
       <div class="section-label">Key Performance Metrics</div>
       <div class="kpi-row">
         <div class="kpi-card" id="mx-kpi-pct-revenue-invested"><div class="kpi-label">% Revenue Invested</div><div class="kpi-value">—</div><div class="kpi-mom flat"></div></div>
-        <div class="kpi-card" id="mx-kpi-amazon-fees"><div class="kpi-label">Amazon Fees</div><div class="kpi-value sm">$613.86</div><div class="kpi-mom flat"></div></div>
+        <div class="kpi-card" id="mx-kpi-amazon-fees"><div class="kpi-label">Amazon Fees</div><div class="kpi-value sm">—</div><div class="kpi-mom flat"></div></div>
         <div class="kpi-card" id="mx-kpi-pct-units-ads"><div class="kpi-label">% Units from Ads</div><div class="kpi-value">—</div><div class="kpi-mom flat"></div></div>
         <div class="kpi-card" id="mx-kpi-ad-clicks"><div class="kpi-label">Ad Clicks</div><div class="kpi-value">—</div><div class="kpi-mom flat"></div></div>
         <div class="kpi-card" id="mx-kpi-ad-impressions"><div class="kpi-label">Ad Impressions</div><div class="kpi-value">—</div><div class="kpi-mom flat"></div></div>
@@ -4596,6 +4596,59 @@ const pageTitles = {
   overview:'Overview — Just Bjorn',sales:'Sales — Just Bjorn','sales-external':'Sales — Just Bjorn',marketing:'Marketing — Just Bjorn','marketing-external':'Marketing — Just Bjorn',
   events:'Events — Just Bjorn','events-external':'Events — Just Bjorn',inventory:'Inventory — Just Bjorn','inventory-external':'Inventory — Just Bjorn',fulfillment:'Fulfillment — Just Bjorn',
   insights:'Insights — Just Bjorn',listing:'Listing Audit — Just Bjorn',traffic:'Traffic — Just Bjorn',ppc:'PPC — Just Bjorn',organic:'Organic — Just Bjorn'
+};
+
+// ── Amazon Fees KPI (Brand Stewardship, internal + external) ─────────────
+// ADDED 2026-12-16 per Jaclyn — replaces a hard-coded $613.86. Sums column P
+// ("Amazon Estimated fees") of the Amazon Orders tab (SHEET_ORDERS, gid
+// 1781575614) for every row dated in the report month, plus the same for
+// the month before for the MOM badge. That tab only goes back to
+// mid-Aug 2026 (the historical orders sheet has no fees column), so a month
+// the tab doesn't fully cover shows "—" rather than a partial total.
+window.loadAmazonFeesKpi = async function (cardId, year, month) {
+  const card = document.getElementById(cardId);
+  if (!card || !year || !month) return;
+  const valEl = card.querySelector('.kpi-value'), momEl = card.querySelector('.kpi-mom');
+  try {
+    if (!window.__amazonFeesCsvPromise) {
+      const cfg = window.SHEET_CFG.SHEET_ORDERS;
+      window.__amazonFeesCsvPromise = fetch(`https://docs.google.com/spreadsheets/d/${cfg.fileId}/export?format=csv&gid=${cfg.gid}&_cb=${Date.now()}`)
+        .then(r => r.ok ? r.text() : '').catch(() => '');
+    }
+    const csv = await window.__amazonFeesCsvPromise;
+    if (!csv || csv.trim().startsWith('<')) throw new Error('orders tab did not load');
+    const splitLine = line => { const out = []; let cur = '', q = false; for (let i = 0; i < line.length; i++) { const c = line[i]; if (c === '"') { if (q && line[i + 1] === '"') { cur += '"'; i++; } else q = !q; } else if (c === ',' && !q) { out.push(cur); cur = ''; } else cur += c; } out.push(cur); return out; };
+    const lines = csv.replace(/\r/g, '').split('\n').filter(l => l.trim());
+    const head = splitLine(lines[0]).map(h => h.trim().toLowerCase());
+    const dateIdx = head.indexOf('date');
+    let feeIdx = head.findIndex(h => h.includes('fee'));
+    if (feeIdx < 0) feeIdx = 15; // column P
+    const norm = v => { const t = String(v || '').trim(); if (/^\d{4}-\d{2}/.test(t)) return t.slice(0, 10); const p = t.split('/'); return p.length === 3 ? `${p[2].length === 2 ? '20' + p[2] : p[2]}-${p[0].padStart(2, '0')}-${p[1].padStart(2, '0')}` : t; };
+    const sums = {}; let earliest = '9999-99-99';
+    lines.slice(1).forEach(line => {
+      const c = splitLine(line);
+      const d = norm(c[dateIdx]);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return;
+      if (d < earliest) earliest = d;
+      const f = parseFloat(String(c[feeIdx] || '').replace(/[$,\s]/g, ''));
+      if (!isNaN(f)) sums[d.slice(0, 7)] = (sums[d.slice(0, 7)] || 0) + f;
+    });
+    const key = (y, m) => `${y}-${String(m).padStart(2, '0')}`;
+    const covered = (y, m) => earliest <= `${key(y, m)}-01`;
+    let py = year, pm = month - 1; if (pm === 0) { pm = 12; py--; }
+    const cur = covered(year, month) ? (sums[key(year, month)] || 0) : null;
+    const prev = covered(py, pm) ? (sums[key(py, pm)] || 0) : null;
+    valEl.textContent = cur == null ? '—' : '$' + cur.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    if (cur != null && prev) {
+      const p = Math.round((cur - prev) / prev * 100);
+      momEl.className = 'kpi-mom ' + (p === 0 ? 'flat' : p > 0 ? 'up' : 'dn');
+      momEl.textContent = `${p > 0 ? '▲ ' : p < 0 ? '▼ ' : ''}${Math.abs(p)}% MOM`;
+    } else { momEl.className = 'kpi-mom flat'; momEl.textContent = ''; }
+    console.log('[AmazonFees]', cardId, key(year, month), cur, '| prior', prev, '| tab starts', earliest);
+  } catch (e) {
+    console.warn('[AmazonFees] failed:', e.message);
+    if (valEl) valEl.textContent = '—';
+  }
 };
 
 function showPage(id, btn) {
@@ -6960,9 +7013,8 @@ async function initSns(opts) {
         ltdEl.textContent = '$' + Math.round(ltdTotal).toLocaleString();
       }
 
-      // Amazon Fees KPI intentionally left as-is — pending a Finances/Product Fees
-      // API sync (net-new backend job), same shape as AD_SUMMARY. Do not overwrite
-      // with a guess in the meantime.
+      // Amazon Fees — column P of the Amazon Orders tab (see window.loadAmazonFeesKpi).
+      if (typeof window.loadAmazonFeesKpi === 'function') await window.loadAmazonFeesKpi('kpi-amazon-fees', year, month);
 
     } catch (err) {
       console.warn('[JustBjorn] initStewardshipLive failed, charts/KPIs remain at last rendered values:', err.message);
@@ -9795,9 +9847,8 @@ async function initSns(opts) {
         ltdEl.textContent = '$' + Math.round(ltdTotal).toLocaleString();
       }
 
-      // Amazon Fees KPI intentionally left as-is — pending a Finances/Product Fees
-      // API sync (net-new backend job), same shape as AD_SUMMARY. Do not overwrite
-      // with a guess in the meantime.
+      // Amazon Fees — column P of the Amazon Orders tab, for the approved month.
+      if (typeof window.loadAmazonFeesKpi === 'function') await window.loadAmazonFeesKpi('mx-kpi-amazon-fees', year, month);
 
     } catch (err) {
       console.warn('[JustBjorn] initStewardshipExternal failed, charts/KPIs remain at last rendered values:', err.message);
