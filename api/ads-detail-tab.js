@@ -17,7 +17,7 @@ const { readRows } = require('./config/_sheets_client');
 // otherwise the "Newderm - Amazon Ads Detail Cache" sheet (an ID is not a secret).
 const SHEET_ADS_DETAIL = process.env.SHEET_ADS_DETAIL || '1IqWkD-bmRktYLmOTBZyW3MWF0Ujo9754eRbHMLpb23c';
 
-const ALLOWED_TABS = new Set(['sb', 'sbvideo']);
+const ALLOWED_TABS = new Set(['sb', 'sbvideo', 'sb ads', 'sd creatives', 'targeting']); // + creative results & targeting (2026-12-17)
 const MAX_DAYS = 400;
 
 module.exports = async function handler(req, res) {
