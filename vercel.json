@@ -1,5 +1,8 @@
 {
   "outputDirectory": "Public",
+  "crons": [
+    { "path": "/api/cron/creative-link-reminder", "schedule": "23 14 * * 1-5" }
+  ],
   "functions": {
     "api/render-pdf.js": {
       "maxDuration": 60,
